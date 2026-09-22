@@ -1,0 +1,29 @@
+# Development Dockerfile - Hot reload with npm start
+FROM node:18-alpine
+
+RUN apk add --no-cache curl
+
+WORKDIR /app
+
+# Copy package files
+COPY package.json package-lock.json* ./
+
+# Install dependencies
+RUN npm install
+
+# Source files are mounted as volumes, not copied
+# This enables hot reload
+
+# Expose CRA dev server port
+EXPOSE 3000
+
+# Set environment for development
+ENV NODE_ENV=development
+ENV WATCHPACK_POLLING=true
+ENV CHOKIDAR_USEPOLLING=true
+
+HEALTHCHECK --interval=30s --timeout=5s --retries=3 --start-period=30s \
+  CMD curl -f http://localhost:3000/ || exit 1
+
+# Start development server
+CMD ["npm", "start"]

@@ -1,0 +1,21 @@
+FROM python:3.11-slim
+
+WORKDIR /app
+
+# Install system dependencies
+RUN apt-get update && apt-get install -y --no-install-recommends procps \
+    && rm -rf /var/lib/apt/lists/*
+
+# Install dependencies
+RUN pip install --no-cache-dir \
+    paho-mqtt>=1.6.1 \
+    influxdb-client>=1.36.0
+
+# Copy the data logger script
+COPY data_logger.py .
+
+HEALTHCHECK --interval=30s --timeout=5s --retries=3 --start-period=10s \
+  CMD pgrep -f data_logger.py || exit 1
+
+# Run the data logger
+CMD ["python3", "data_logger.py"]

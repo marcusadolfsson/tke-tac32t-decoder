@@ -1,0 +1,25 @@
+FROM python:3.11-slim
+
+WORKDIR /app
+
+# Install system dependencies
+RUN apt-get update && apt-get install -y --no-install-recommends curl \
+    && rm -rf /var/lib/apt/lists/*
+
+# Install dependencies
+RUN pip install --no-cache-dir \
+    flask>=2.3.0 \
+    flask-cors>=4.0.0 \
+    influxdb-client>=1.36.0
+
+# Copy the analytics API script
+COPY analytics_api.py .
+
+# Expose port
+EXPOSE 5000
+
+HEALTHCHECK --interval=30s --timeout=5s --retries=3 --start-period=10s \
+  CMD curl -f http://localhost:5000/api/health || exit 1
+
+# Run the analytics API
+CMD ["python3", "analytics_api.py"]

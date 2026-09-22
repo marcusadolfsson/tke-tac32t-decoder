@@ -1,0 +1,23 @@
+[Unit]
+Description=Elevator MQTT Sniffer
+Documentation=https://github.com/yourusername/elevator-mqtt-sniffer
+After=network.target docker.service
+Wants=network.target
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=/opt/tke-elevator-decoder
+ExecStartPre=/bin/sleep 5
+ExecStart=/usr/bin/python3 /opt/tke-elevator-decoder/elevator_sniffer.py
+Restart=always
+RestartSec=10
+StandardOutput=journal
+StandardError=journal
+
+# Security hardening
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

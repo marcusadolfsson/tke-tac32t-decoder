@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Bucket Animation Test</title>
+  <style>
+    body {
+      background: #0a0a0a;
+      color: white;
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      min-height: 100vh;
+      margin: 0;
+    }
+
+    .display {
+      font-size: 8rem;
+      font-weight: 300;
+      color: #60a5fa;
+      margin: 2rem 0;
+    }
+
+    .display.expand {
+      animation: bucket-expand 0.3s ease-out;
+    }
+
+    .display.contract {
+      animation: bucket-contract 0.3s ease-out;
+    }
+
+    @keyframes bucket-expand {
+      0% { transform: scale(0.8); opacity: 0.5; }
+      50% { transform: scale(1.05); }
+      100% { transform: scale(1); opacity: 1; }
+    }
+
+    @keyframes bucket-contract {
+      0% { transform: scale(1.2); opacity: 0.5; }
+      50% { transform: scale(0.95); }
+      100% { transform: scale(1); opacity: 1; }
+    }
+
+    .label {
+      font-size: 1.5rem;
+      color: #666;
+      text-transform: uppercase;
+      letter-spacing: 0.2em;
+    }
+
+    .controls {
+      margin-top: 3rem;
+      display: flex;
+      gap: 1rem;
+    }
+
+    button {
+      padding: 1rem 2rem;
+      font-size: 1.2rem;
+      border: none;
+      border-radius: 0.5rem;
+      cursor: pointer;
+      transition: transform 0.1s;
+    }
+
+    button:active {
+      transform: scale(0.95);
+    }
+
+    .down { background: #22c55e; color: white; }
+    .up { background: #f97316; color: white; }
+    .auto { background: #3b82f6; color: white; }
+  </style>
+</head>
+<body>
+  <div class="display" id="display">15</div>
+  <div class="label">Seconds</div>
+
+  <div class="controls">
+    <button class="down" onclick="goDown()">Time Down (expand)</button>
+    <button class="up" onclick="goUp()">Time Up (contract)</button>
+    <button class="auto" onclick="toggleAuto()">Auto Demo</button>
+  </div>
+
+  <script>
+    let currentBucket = 15;
+    let autoInterval = null;
+    let goingDown = true;
+
+    function updateDisplay(newBucket, animation) {
+      const display = document.getElementById('display');
+      display.classList.remove('expand', 'contract');
+
+      // Trigger reflow to restart animation
+      void display.offsetWidth;
+
+      display.textContent = newBucket;
+      if (animation) {
+        display.classList.add(animation);
+      }
+      currentBucket = newBucket;
+    }
+
+    function goDown() {
+      if (currentBucket > 5) {
+        updateDisplay(currentBucket - 5, 'expand');
+      }
+    }
+
+    function goUp() {
+      if (currentBucket < 120) {
+        updateDisplay(currentBucket + 5, 'contract');
+      }
+    }
+
+    function toggleAuto() {
+      if (autoInterval) {
+        clearInterval(autoInterval);
+        autoInterval = null;
+      } else {
+        autoInterval = setInterval(() => {
+          if (goingDown) {
+            if (currentBucket <= 5) {
+              goingDown = false;
+              goUp();
+            } else {
+              goDown();
+            }
+          } else {
+            if (currentBucket >= 60) {
+              goingDown = true;
+              goDown();
+            } else {
+              goUp();
+            }
+          }
+        }, 1000);
+      }
+    }
+  </script>
+</body>
+</html>

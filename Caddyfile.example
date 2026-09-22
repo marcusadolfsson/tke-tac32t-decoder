@@ -1,0 +1,104 @@
+# Caddyfile for Elevator Monitor Reverse Proxy
+#
+# This file provides automatic HTTPS using Let's Encrypt.
+# Replace the domain names with your actual domains.
+#
+# Usage:
+#   1. Copy this file: cp Caddyfile.example Caddyfile
+#   2. Edit with your domains: nano Caddyfile
+#   3. Update .env: Set COMPOSE_PROFILES=caddy and configure domains
+#   4. Start services: docker-compose up -d
+
+# Web Dashboard
+elevators.example.com {
+    # Use Docker service name (services are on same network)
+    reverse_proxy web:80
+
+    # Optional: Add security headers
+    header {
+        # Enable HSTS
+        Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
+        # Prevent clickjacking
+        X-Frame-Options "SAMEORIGIN"
+        # Prevent MIME sniffing
+        X-Content-Type-Options "nosniff"
+        # Enable XSS protection
+        X-XSS-Protection "1; mode=block"
+    }
+
+    # Optional: Enable compression
+    encode gzip
+
+    # Optional: Access logging
+    log {
+        output file /var/log/caddy/elevators-access.log
+    }
+}
+
+# Analytics API
+elevators-analytics.example.com {
+    # Use Docker service name (services are on same network)
+    reverse_proxy analytics:5000
+
+    header {
+        Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
+        X-Frame-Options "SAMEORIGIN"
+        X-Content-Type-Options "nosniff"
+    }
+
+    encode gzip
+
+    log {
+        output file /var/log/caddy/elevators-analytics-access.log
+    }
+}
+
+# InfluxDB UI
+elevators-influxdb.example.com {
+    # Use Docker service name (services are on same network)
+    reverse_proxy influxdb:8086
+
+    header {
+        Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
+        X-Frame-Options "SAMEORIGIN"
+        X-Content-Type-Options "nosniff"
+    }
+
+    encode gzip
+
+    log {
+        output file /var/log/caddy/elevators-influxdb-access.log
+    }
+
+    # Optional: Add basic auth for InfluxDB
+    # basicauth {
+    #     admin $2a$14$... # Generate with: caddy hash-password
+    # }
+}
+
+# MQTT WebSocket
+mqtt.example.com {
+    reverse_proxy 127.0.0.1:9001
+
+    header {
+        Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
+    }
+
+    log {
+        output file /var/log/caddy/mqtt-access.log
+    }
+}
+
+# Optional: Redirect www to non-www
+# www.elevators.example.com {
+#     redir https://elevators.example.com{uri} permanent
+# }
+
+# Optional: Global options
+# {
+#     # Email for Let's Encrypt notifications
+#     email admin@example.com
+#
+#     # Use Let's Encrypt staging for testing
+#     # acme_ca https://acme-staging-v02.api.letsencrypt.org/directory
+# }

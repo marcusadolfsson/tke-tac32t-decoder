@@ -1,0 +1,71 @@
+# Byte-compiled / optimized / DLL files
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Virtual environments
+venv/
+env/
+ENV/
+.venv
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+
+# Distribution / packaging
+dist/
+build/
+*.egg-info/
+
+# Testing
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Local configuration (if you add config files later)
+config.local.py
+*.local.conf
+
+# Docker
+docker-compose.override.yml
+
+# Environment variables
+.env
+.env.runtime
+
+# Reverse proxy configuration (user-specific)
+Caddyfile
+
+# Web UI (built files)
+web/build/
+web/node_modules/
+
+# Supervisor logs
+logs/
+
+# MQTT data
+mosquitto-data/
+mosquitto-logs/
+
+# Decoder dev - captures and runtime data
+decoder-dev/captures/
+decoder-dev/dispatch_data/
+decoder-dev/__pycache__/
+decoder-dev/.claude/
+# Packet captures and screenshots can contain site-identifying data
+# (building name, city, device serials, hostnames). Never commit them.
+*.pcap
+*.pcapng
+decoder-dev/raw-capture/
+screenshots/

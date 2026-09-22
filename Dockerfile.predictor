@@ -1,0 +1,33 @@
+FROM python:3.11-slim
+
+WORKDIR /app
+
+# Install system dependencies for LightGBM and supervisor
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    libgomp1 supervisor procps \
+    && rm -rf /var/lib/apt/lists/*
+
+# Install Python dependencies
+RUN pip install --no-cache-dir \
+    paho-mqtt>=1.6.1 \
+    influxdb-client>=1.36.0 \
+    lightgbm>=4.0.0 \
+    numpy>=1.24.0
+
+# Copy predictor scripts from prediction folder
+COPY prediction/predictor.py .
+COPY prediction/ml_predictor.py .
+COPY prediction/predictor_defaults.json .
+COPY prediction/signage_feed.py .
+COPY prediction/supervisord.conf /etc/supervisor/conf.d/supervisord.conf
+
+RUN mkdir -p /var/log/supervisor
+
+# Ensure unbuffered output for docker logs
+ENV PYTHONUNBUFFERED=1
+
+HEALTHCHECK --interval=30s --timeout=5s --retries=3 --start-period=10s \
+  CMD pgrep -f predictor.py && pgrep -f signage_feed.py || exit 1
+
+# Run both predictor and signage_feed via supervisor
+CMD ["/usr/bin/supervisord", "-c", "/etc/supervisor/conf.d/supervisord.conf"]

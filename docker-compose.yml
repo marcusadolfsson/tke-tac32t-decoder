@@ -1,0 +1,189 @@
+version: '3.8'
+
+# NOTE: Configuration is stored in .env file (gitignored)
+# First time setup: cp .env.example .env
+# Your .env file persists across git updates
+
+services:
+  # MQTT Broker (Eclipse Mosquitto) - OPTIONAL if you have external MQTT
+  # Uncomment this section if you want to use a local MQTT broker
+  # mqtt:
+  #   image: eclipse-mosquitto:2.0
+  #   container_name: elevator-mqtt
+  #   ports:
+  #     - "1883:1883"
+  #     - "9001:9001"
+  #   volumes:
+  #     - ./mosquitto.conf:/mosquitto/config/mosquitto.conf
+  #     - mosquitto-data:/mosquitto/data
+  #     - mosquitto-logs:/mosquitto/log
+  #   restart: unless-stopped
+  #   networks:
+  #     - elevator-network
+
+  # InfluxDB - Time-series database for analytics
+  influxdb:
+    image: influxdb:2.7-alpine
+    container_name: elevator-influxdb
+    ports:
+      - "${INFLUXDB_PORT:-4002}:8086"
+    environment:
+      - DOCKER_INFLUXDB_INIT_MODE=setup
+      - DOCKER_INFLUXDB_INIT_USERNAME=${INFLUXDB_USERNAME:-admin}
+      - DOCKER_INFLUXDB_INIT_PASSWORD=${INFLUXDB_PASSWORD:-adminpassword}
+      - DOCKER_INFLUXDB_INIT_ORG=${INFLUXDB_ORG:-elevator}
+      - DOCKER_INFLUXDB_INIT_BUCKET=${INFLUXDB_BUCKET:-elevator_data}
+      - DOCKER_INFLUXDB_INIT_ADMIN_TOKEN=${INFLUXDB_TOKEN:-my-super-secret-auth-token}
+    volumes:
+      - influxdb-data:/var/lib/influxdb2
+      - influxdb-config:/etc/influxdb2
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "influx", "ping"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    networks:
+      - elevator-network
+    mem_limit: 1g
+    memswap_limit: 1g
+
+  # Elevator Sniffer (with watchdog)
+  sniffer:
+    build:
+      context: .
+      dockerfile: Dockerfile.sniffer
+    container_name: elevator-sniffer
+    volumes:
+      - elevator-config:/config
+    environment:
+      - CONFIG_FILE=/config/settings.json
+    network_mode: host  # Required for packet sniffing
+    cap_add:
+      - NET_ADMIN
+      - NET_RAW
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pgrep -f elevator_sniffer.py || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    mem_limit: 1g
+    memswap_limit: 1g
+
+  # Data Logger - Stores elevator events to InfluxDB
+  datalogger:
+    build:
+      context: .
+      dockerfile: Dockerfile.datalogger
+    container_name: elevator-datalogger
+    volumes:
+      - elevator-config:/config
+    environment:
+      - CONFIG_FILE=/config/settings.json
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pgrep -f data_logger.py || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    depends_on:
+      - influxdb
+    networks:
+      - elevator-network
+    mem_limit: 1g
+    memswap_limit: 1g
+
+  # Dispatch Predictor - Predicts which elevator will answer hall calls
+  predictor:
+    build:
+      context: .
+      dockerfile: Dockerfile.predictor
+    container_name: elevator-predictor
+    volumes:
+      - elevator-config:/config
+      - predictor-data:/data/predictor
+    environment:
+      - CONFIG_FILE=/config/settings.json
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pgrep -f predictor.py && pgrep -f signage_feed.py || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    networks:
+      - elevator-network
+    mem_limit: 512m
+    memswap_limit: 512m
+
+  # Analytics API - Provides analytics endpoints
+  # (Accessible via web container's nginx proxy at /api/stats, /api/trips, etc.)
+  analytics:
+    build:
+      context: .
+      dockerfile: Dockerfile.analytics
+    container_name: elevator-analytics
+    # No external port mapping - accessed via nginx proxy in web container
+    volumes:
+      - elevator-config:/config
+      - predictor-data:/data/predictor:ro
+    environment:
+      - CONFIG_FILE=/config/settings.json
+      - LOCAL_TIMEZONE=${LOCAL_TIMEZONE:-UTC}
+      - LOCAL_UTC_OFFSET_HOURS=${LOCAL_UTC_OFFSET_HOURS:-0}
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:5000/api/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    depends_on:
+      - influxdb
+    networks:
+      - elevator-network
+    mem_limit: 1g
+    memswap_limit: 1g
+
+  # Web UI + Settings Service (combined)
+  web:
+    build:
+      context: ./web
+      dockerfile: Dockerfile
+    container_name: elevator-web
+    ports:
+      - "4000:80"      # Web UI (nginx proxies /api/* to internal port 4003)
+    volumes:
+      - elevator-config:/config
+      - /var/run/docker.sock:/var/run/docker.sock  # Allow settings service to restart containers
+    environment:
+      - CONFIG_FILE=/config/settings.json
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:80/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    depends_on:
+      - analytics
+    networks:
+      - elevator-network
+    mem_limit: 1g
+    memswap_limit: 1g
+
+volumes:
+  influxdb-data:
+  influxdb-config:
+  elevator-config:  # Shared configuration volume
+  predictor-data:   # Predictor learned parameters and decision logs
+  # mosquitto-data:  # Uncomment if using local MQTT
+  # mosquitto-logs:
+
+networks:
+  elevator-network:
+    driver: bridge

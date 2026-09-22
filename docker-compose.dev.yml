@@ -1,0 +1,102 @@
+# Development override - Hot reload for all services
+#
+# Usage (instead of production):
+#   docker-compose -f docker-compose.yml -f docker-compose.dev.yml up -d
+#
+# Changes:
+# - Web UI: hot reload (edit web/src/*, changes appear instantly)
+# - Python services: volume mounted (edit, then restart container)
+#
+# Uses the same MQTT, InfluxDB, and config as production.
+
+services:
+  # Disable production web container
+  web:
+    profiles:
+      - production-only
+
+  # Mount Python files for dev (edit + restart, no rebuild)
+  sniffer:
+    volumes:
+      - ./elevator_sniffer.py:/app/elevator_sniffer.py:ro
+      - ./decoder.py:/app/decoder.py:ro
+      - elevator-config:/config
+
+  datalogger:
+    volumes:
+      - ./data_logger.py:/app/data_logger.py:ro
+      - elevator-config:/config
+
+  analytics:
+    volumes:
+      - ./analytics_api.py:/app/analytics_api.py:ro
+      - elevator-config:/config
+
+  predictor:
+    volumes:
+      - ./prediction/predictor.py:/app/predictor.py:ro
+      - ./prediction/predictor_defaults.json:/app/predictor_defaults.json:ro
+      - ./prediction/signage_feed.py:/app/signage_feed.py:ro
+      - ./prediction/supervisord.conf:/etc/supervisor/conf.d/supervisord.conf:ro
+      - elevator-config:/config
+
+  # Development Web UI with hot reload
+  web-dev:
+    build:
+      context: ./web
+      dockerfile: Dockerfile.dev
+    container_name: elevator-web-dev
+    ports:
+      - "4000:3000"
+    volumes:
+      # Mount source for hot reload
+      - ./web/src:/app/src
+      - ./web/public:/app/public
+      # Shared config volume (same as production)
+      - elevator-config:/config
+      # Prevent node_modules from being overwritten by mount
+      - /app/node_modules
+    environment:
+      - CONFIG_FILE=/config/settings.json
+      # CRA dev server settings
+      - WATCHPACK_POLLING=true
+      - CHOKIDAR_USEPOLLING=true
+      - WDS_SOCKET_PORT=0
+    stdin_open: true
+    tty: true
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:3000/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    depends_on:
+      - settings-dev
+      - analytics
+    networks:
+      - elevator-network
+
+  # Standalone settings service for dev mode (no build needed)
+  settings-dev:
+    image: python:3.11-slim
+    container_name: elevator-settings-dev
+    command: >
+      sh -c "pip install --quiet flask flask-cors docker && python /app/settings_service.py"
+    volumes:
+      - ./web/settings_service.py:/app/settings_service.py:ro
+      - elevator-config:/config
+      - /var/run/docker.sock:/var/run/docker.sock
+    environment:
+      - CONFIG_FILE=/config/settings.json
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:4003/api/health')\" || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    networks:
+      - elevator-network
+
+# Volumes and networks are inherited from docker-compose.yml when using -f flag

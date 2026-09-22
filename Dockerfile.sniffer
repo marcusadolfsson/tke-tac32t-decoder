@@ -1,0 +1,32 @@
+FROM python:3.11-slim
+
+# Install system dependencies for packet capture
+RUN apt-get update && apt-get install -y \
+    libpcap-dev \
+    tcpdump \
+    supervisor \
+    procps \
+    && rm -rf /var/lib/apt/lists/*
+
+# Set working directory
+WORKDIR /app
+
+# Copy requirements and install Python dependencies
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
+
+# Copy the sniffer script and decoder module
+COPY elevator_sniffer.py .
+COPY decoder.py .
+
+# Copy supervisord configuration
+COPY supervisord.conf /etc/supervisor/conf.d/supervisord.conf
+
+# Create log directory
+RUN mkdir -p /var/log/supervisor
+
+HEALTHCHECK --interval=30s --timeout=5s --retries=3 --start-period=10s \
+  CMD pgrep -f elevator_sniffer.py || exit 1
+
+# Run supervisord
+CMD ["/usr/bin/supervisord", "-c", "/etc/supervisor/conf.d/supervisord.conf"]
