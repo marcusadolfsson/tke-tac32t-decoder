@@ -181,6 +181,11 @@ class ElevatorState:
         self.is_secure: Dict[int, bool] = defaultdict(lambda: False)
         self.is_maintenance: Dict[int, bool] = defaultdict(lambda: False)
         self.is_watchdog: Dict[int, bool] = defaultdict(lambda: False)
+        # Fire service, exact Type 0x1f byte[8] values (see FIRE_RECALL_BYTE8).
+        # is_maintenance stays True alongside either flag, so consumers that
+        # only know the older flags still treat the car as out of service.
+        self.is_fire_recall: Dict[int, bool] = defaultdict(lambda: False)
+        self.is_firefighter: Dict[int, bool] = defaultdict(lambda: False)
         self.last_type1f_time: Dict[int, float] = {}
 
         # is_parked state machine per car. Distinct from is_parking:
@@ -505,6 +510,12 @@ def decode_type0x20_door(payload: bytes) -> Optional[dict]:
     }
 
 
+# Fire service values of Type 0x1f byte[8], seen during a live fire recall.
+# Matched exactly: bit 4 alone is also set in 0x15 (independent service).
+FIRE_RECALL_BYTE8 = 0x13   # recalled to the lobby, doors held open
+FIREFIGHTER_BYTE8 = 0x12   # driven from inside the car during a recall (inferred)
+
+
 def decode_type0x1f_state(payload: bytes) -> Optional[dict]:
     """
     Decode car state from Type 0x1f (extended status) byte[8].
@@ -528,6 +539,9 @@ def decode_type0x1f_state(payload: bytes) -> Optional[dict]:
       0x15 (00010101) — Independent Service
       0x01 (00000001) — Safe Mode
       0x03 (00000011) — Safe Mode sub-state
+      0x13 (00010011) — Fire recall
+      0x12 (00010010) — Firefighter control from inside the car (inferred)
+      0x22 (00100010) — ~1 s step from fire recall back to 0x21
       0x29 confirmed during a captured FD WDOG window 2026-05-05.
 
     Returns:
@@ -535,6 +549,8 @@ def decode_type0x1f_state(payload: bytes) -> Optional[dict]:
           safe_mode      — bit 5 cleared AND bit 4 cleared (true Safe, not IS)
           secure         — bit 5 set (operational; covers Secure + Watchdog)
           watchdog       — bit 3 set (FD WDOG / fault-detection running)
+          fire_recall    — byte[8] is exactly 0x13
+          firefighter    — byte[8] is exactly 0x12
           is_in_is_b8    — bit 4 set (Type 0x1f-side IS indicator; cross-checks
                            the canonical Type 0x1e bit 3 detection)
         Or None if not a Type 0x1f packet.
@@ -556,6 +572,8 @@ def decode_type0x1f_state(payload: bytes) -> Optional[dict]:
         'safe_mode': (not bit5) and (not bit4),
         'secure': bit5,
         'watchdog': bit3,
+        'fire_recall': b8 == FIRE_RECALL_BYTE8,
+        'firefighter': b8 == FIREFIGHTER_BYTE8,
         'is_in_is_b8': bit4,
     }
 

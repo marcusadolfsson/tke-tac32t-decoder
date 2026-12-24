@@ -28,6 +28,8 @@ Published by sniffer on state change. Retained.
   "is_safe_mode": false,
   "is_maintenance": false,
   "is_watchdog": false,
+  "is_fire_recall": false,
+  "is_firefighter": false,
   "stop_reason": null
 }
 ```
@@ -81,6 +83,13 @@ Implemented across `decoder.py` (`update_parking_state` clears `parking_status` 
 | `is_secure` | Type 0x1f byte[8] **bit 5 set** (`0x21`, `0x33`, `0x29` etc.) | Controller is operational. Watchdog overlay may also be set. |
 | `is_safe_mode` | Type 0x1f byte[8] bit 5 cleared **AND** bit 4 cleared (`0x01`, `0x03`) | Controller-side safe mode / shutdown. |
 | `is_maintenance` | Derived: NOT secure AND NOT safe AND NOT IS AND NOT offline | Catch-all. Includes HW VID F (Type 0x1f silent for `MAINTENANCE_TIMEOUT_SECONDS` = 240 s while other packets keep flowing) and any unknown bit pattern that doesn't match the positive states. |
+
+**Fire service flags** — set *together with* `is_maintenance`, so consumers that only know the older flags still treat the car as out of service. Show these ahead of `is_maintenance`.
+
+| Field | Source | True when |
+|---|---|---|
+| `is_fire_recall` | Type 0x1f byte[8] exactly `0x13` | Fire recall: car sent to the lobby, doors held open. |
+| `is_firefighter` | Type 0x1f byte[8] exactly `0x12` | Car driven from inside during a recall. Inferred from one event, not confirmed by the manufacturer. |
 
 **Overlay flag** — orthogonal to the primary state, can be True alongside Secure (most common case):
 

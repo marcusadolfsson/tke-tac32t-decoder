@@ -137,6 +137,12 @@ code {
   font-weight: 600;
 }
 
+.status-badge.fire {
+  background-color: rgb(220, 38, 38);
+  color: #fff;
+  font-weight: 600;
+}
+
 .status-badge.maintenance {
   background-color: rgba(168, 85, 247, 0.15);
   color: rgb(147, 51, 234);

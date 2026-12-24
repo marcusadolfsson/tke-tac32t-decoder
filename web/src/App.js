@@ -63,10 +63,10 @@ function App() {
   const navigate = useNavigate();
   const location = useLocation();
   const [elevators, setElevators] = useState({
-    1: { floor: null, motion: 'unknown', direction: null, door: 'unknown', travel_direction: null, service_direction: null, is_independent_service: false, is_safe_mode: false, is_maintenance: false, is_watchdog: false, lastUpdate: null },
-    2: { floor: null, motion: 'unknown', direction: null, door: 'unknown', travel_direction: null, service_direction: null, is_independent_service: false, is_safe_mode: false, is_maintenance: false, is_watchdog: false, lastUpdate: null },
-    3: { floor: null, motion: 'unknown', direction: null, door: 'unknown', travel_direction: null, service_direction: null, is_independent_service: false, is_safe_mode: false, is_maintenance: false, is_watchdog: false, lastUpdate: null },
-    4: { floor: null, motion: 'unknown', direction: null, door: 'unknown', travel_direction: null, service_direction: null, is_independent_service: false, is_safe_mode: false, is_maintenance: false, is_watchdog: false, lastUpdate: null }
+    1: { floor: null, motion: 'unknown', direction: null, door: 'unknown', travel_direction: null, service_direction: null, is_independent_service: false, is_safe_mode: false, is_maintenance: false, is_watchdog: false, is_fire_recall: false, is_firefighter: false, lastUpdate: null },
+    2: { floor: null, motion: 'unknown', direction: null, door: 'unknown', travel_direction: null, service_direction: null, is_independent_service: false, is_safe_mode: false, is_maintenance: false, is_watchdog: false, is_fire_recall: false, is_firefighter: false, lastUpdate: null },
+    3: { floor: null, motion: 'unknown', direction: null, door: 'unknown', travel_direction: null, service_direction: null, is_independent_service: false, is_safe_mode: false, is_maintenance: false, is_watchdog: false, is_fire_recall: false, is_firefighter: false, lastUpdate: null },
+    4: { floor: null, motion: 'unknown', direction: null, door: 'unknown', travel_direction: null, service_direction: null, is_independent_service: false, is_safe_mode: false, is_maintenance: false, is_watchdog: false, is_fire_recall: false, is_firefighter: false, lastUpdate: null }
   });
   const [hallCalls, setHallCalls] = useState({
     1: { up: [], down: [] },  // Bank 1 (Cars 1-3)
@@ -724,7 +724,7 @@ function App() {
                     </div>
                   </div>
 
-                  {(data.is_independent_service || data.is_safe_mode || data.is_maintenance || data.is_watchdog) && (
+                  {(data.is_independent_service || data.is_safe_mode || data.is_maintenance || data.is_watchdog || data.is_fire_recall || data.is_firefighter) && (
                     <div className="independent-service-banner">
                       {data.is_independent_service && (
                         <span className="status-badge independent">Independent</span>
@@ -732,7 +732,13 @@ function App() {
                       {data.is_safe_mode && (
                         <span className="status-badge safe-mode">Safe Mode</span>
                       )}
-                      {data.is_maintenance && (
+                      {data.is_fire_recall && (
+                        <span className="status-badge fire">Fire Recall</span>
+                      )}
+                      {data.is_firefighter && (
+                        <span className="status-badge fire">Firefighter Control</span>
+                      )}
+                      {data.is_maintenance && !data.is_fire_recall && !data.is_firefighter && (
                         <span className="status-badge maintenance">Maintenance</span>
                       )}
                       {data.is_watchdog && (

@@ -72,6 +72,8 @@ def publish_bank(client, bank: int):
             "is_independent_service": s.get("is_independent_service", False),
             "is_safe_mode": s.get("is_safe_mode", False),
             "is_maintenance": s.get("is_maintenance", False),
+            "is_fire_recall": s.get("is_fire_recall", False),
+            "is_firefighter": s.get("is_firefighter", False),
         }
 
     # Index ambient ETAs by (floor, direction) for fast lookup

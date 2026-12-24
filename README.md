@@ -9,7 +9,8 @@ Real-time monitoring for ThyssenKrupp (TK Elevator) TAC32T elevator groups, with
 > configuration**, and no way of knowing how differences would change the packet
 > stream. Those differences include car and bank counts, floor count and numbering,
 > skipped floors, firmware and controller versions, network layout and addressing,
-> and optional features like destination dispatch, fire service or card access.
+> and optional features like destination dispatch, fire service or card access
+> (fire recall decoding comes from very few events at this one site).
 > Expect byte offsets, packet types, car ID encoding, floor mapping, parking
 > behaviour and timing constants to be wrong for your site until you verify them
 > against your own captures. The predictor's timing defaults and parking zones
@@ -66,6 +67,7 @@ describe compatibility.
 - Real-time passive packet capture and protocol decoding (UDP; developed against a 4-car, 2-bank site)
 - Floor position, motion state, door status, direction tracking
 - Hall call and floor selection detection
+- Car mode detection: fire recall, safe mode, independent service, maintenance
 - Dispatch prediction with ETA-first scoring
 - Quick Access ambient ETAs for floors 1-7
 - Feed quality monitoring (detects degraded packet capture)
@@ -193,9 +195,28 @@ Published by sniffer on state change. Retained.
   "service_direction": "down",
   "display_direction": "up",
   "is_parking": false,
-  "independent_service": false
+  "is_offline": false,
+  "is_independent_service": false,
+  "is_secure": true,
+  "is_safe_mode": false,
+  "is_maintenance": false,
+  "is_watchdog": false,
+  "is_fire_recall": false,
+  "is_firefighter": false
 }
 ```
+
+Car modes come mostly from packet type 0x1f, byte[8]:
+
+| Value | Mode | Field |
+|-------|------|-------|
+| `0x21` | Normal service ("Security" in the TKE app) | `is_secure` |
+| `0x13` | Fire recall: car sent to the lobby, doors held open | `is_fire_recall` |
+| `0x12` | Firefighter control from inside the car (inferred from one event) | `is_firefighter` |
+| `0x01` | Safe mode ("Safeties" or "SAFE" in the TKE app) | `is_safe_mode` |
+| `0x15` | Independent service (decoded from type 0x1e) | `is_independent_service` |
+
+`is_maintenance` is the catch-all for a car that is not in normal service, and stays `true` during fire recall and firefighter control. This status is for display only. Never use it as a fire alarm or life-safety signal.
 
 ### Floor Selections: `elevator/car{1-4}/selections`
 
@@ -227,6 +248,8 @@ ThyssenKrupp TAC32T elevator control protocol over UDP (ports 6010, 7038, 7039),
 |-------------|---------|-------------|
 | 0x22 | Car status (floor, motion, direction) | byte[8] motion, byte[9] direction, byte[12] floor |
 | 0x20 | Door state (authoritative) | byte[8] door lifecycle, byte[10] at-floor |
+| 0x1f | Car mode (normal, safe mode, fire recall) | byte[8] |
+| 0x1e | Independent service | byte[8] bit 3 |
 | 0x02 | Floor selections | bytes[8:N] bitmask |
 | 0x06 | Hall calls UP | bytes[8:N] bitmask |
 | 0x08 | Hall calls DOWN | bytes[8:N] bitmask |

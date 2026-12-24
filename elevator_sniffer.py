@@ -435,24 +435,66 @@ def check_pending_selections():
 # Packet Processing
 # ═══════════════════════════════════════════════════════════════════════════
 
-def process_packet(packet):
+def embedded_status_records(payload):
     """
-    Process a single captured network packet.
+    Return the status records that are not first in a car's datagram.
+
+    A car can pack several records (type, sub, length, counter, data) behind
+    one 4-byte header. The decoders look at the first record only, which is
+    enough while a car is running. A car that has restarted in safe mode was
+    seen sending every 0x1f and 0x22 behind a 0x1e, so its mode was never read
+    and the stale check then called it secure.
+
+    Each record comes back with the header in front, so the decoders can take
+    it as if it had arrived alone. Mode records (0x1e, 0x1f) always count;
+    motion (0x22) only until the car has a first published status, because
+    mode changes are published by updating that status.
+    """
+    if payload[1:4] != CAR_STATUS_HEADER:
+        return []
+    car_id = decode_car_id(payload[0])
+    if car_id is None:
+        return []
+    records = []
+    i = 4
+    while i + 4 <= len(payload):
+        end = i + 4 + payload[i + 2]
+        if end > len(payload):
+            break
+        if i > 4 and (payload[i] in (0x1e, 0x1f)
+                      or (payload[i] == 0x22
+                          and car_id not in state.last_published_state)):
+            records.append(payload[:4] + payload[i:end])
+        i = end
+    return records
+
+
+def process_packet(packet):
+    """Process a captured packet, then any status records packed behind its first."""
+    if not packet.haslayer(Raw):
+        return
+    payload = bytes(packet[Raw].load)
+    process_payload(payload)
+    try:
+        records = embedded_status_records(payload)
+    except Exception as e:
+        print(f"Error splitting packet: {e}")
+        return
+    for record in records:
+        process_payload(record)
+
+
+def process_payload(payload):
+    """
+    Process one datagram payload, decoding its first record.
 
     Examines packets to identify elevator messages, decodes them using
     the decoder module, and publishes the status to MQTT.
 
     Args:
-        packet: Scapy packet object from network capture
+        payload: Raw UDP payload bytes
     """
-    # Skip packets without payload data
-    if not packet.haslayer(Raw):
-        return
-
     try:
-        # Extract raw payload bytes
-        payload = bytes(packet[Raw].load)
-
         # Check minimum length for processing
         if len(payload) < 5:
             return
@@ -681,6 +723,8 @@ def process_packet(packet):
                 new_safe = t1f_result['safe_mode']
                 new_secure = t1f_result['secure']
                 new_watchdog = t1f_result['watchdog']
+                new_recall = t1f_result['fire_recall']
+                new_firefighter = t1f_result['firefighter']
                 # Maintenance is derived: not Secure AND not Safe AND not
                 # Independent Service (and not Offline — handled separately).
                 # IS is treated as a primary state, not an overlay on
@@ -690,11 +734,15 @@ def process_packet(packet):
                 changed = (state.safe_mode[t1f_car_id] != new_safe
                            or state.is_secure[t1f_car_id] != new_secure
                            or state.is_watchdog[t1f_car_id] != new_watchdog
-                           or state.is_maintenance[t1f_car_id] != new_maintenance)
+                           or state.is_maintenance[t1f_car_id] != new_maintenance
+                           or state.is_fire_recall[t1f_car_id] != new_recall
+                           or state.is_firefighter[t1f_car_id] != new_firefighter)
                 state.safe_mode[t1f_car_id] = new_safe
                 state.is_secure[t1f_car_id] = new_secure
                 state.is_watchdog[t1f_car_id] = new_watchdog
                 state.is_maintenance[t1f_car_id] = new_maintenance
+                state.is_fire_recall[t1f_car_id] = new_recall
+                state.is_firefighter[t1f_car_id] = new_firefighter
                 if changed:
                     last = state.last_published_state.get(t1f_car_id)
                     if last:
@@ -702,12 +750,18 @@ def process_packet(packet):
                         last['is_secure'] = new_secure
                         last['is_watchdog'] = new_watchdog
                         last['is_maintenance'] = new_maintenance
+                        last['is_fire_recall'] = new_recall
+                        last['is_firefighter'] = new_firefighter
                         topic = f"elevator/car{t1f_car_id}/status"
                         mqtt_client.publish(topic, json.dumps(last), retain=True)
                     if new_secure:
                         label = "SECURE" + (" + WATCHDOG" if new_watchdog else "")
                     elif new_safe:
                         label = "SAFE"
+                    elif new_recall:
+                        label = "FIRE RECALL"
+                    elif new_firefighter:
+                        label = "FIREFIGHTER CONTROL"
                     else:
                         label = "MAINTENANCE"
                     print(f"Car {t1f_car_id}: {label} "
@@ -838,6 +892,8 @@ def process_packet(packet):
                 last_state.get("is_secure") != state.is_secure[car_id] or
                 last_state.get("is_maintenance") != state.is_maintenance[car_id] or
                 last_state.get("is_watchdog") != state.is_watchdog[car_id] or
+                last_state.get("is_fire_recall") != state.is_fire_recall[car_id] or
+                last_state.get("is_firefighter") != state.is_firefighter[car_id] or
                 last_state.get("stop_reason") != stop_reason
             )
 
@@ -886,6 +942,8 @@ def process_packet(packet):
                 "is_secure": state.is_secure[car_id],
                 "is_maintenance": state.is_maintenance[car_id],
                 "is_watchdog": state.is_watchdog[car_id],
+                "is_fire_recall": state.is_fire_recall[car_id],
+                "is_firefighter": state.is_firefighter[car_id],
                 "stop_reason": stop_reason,
                 "marker_speed": get_marker_speed(car_id),
                 "current_speed": state.floor_speed.get(car_id),
@@ -1041,7 +1099,9 @@ def check_stale_elevators():
                             "is_safe_mode": False,
                             "is_secure": False,
                             "is_maintenance": False,
-                            "is_watchdog": False
+                            "is_watchdog": False,
+                            "is_fire_recall": False,
+                            "is_firefighter": False
                         }
 
                         topic = f"elevator/car{car_id}/status"
@@ -1058,6 +1118,8 @@ def check_stale_elevators():
                     state.is_secure[car_id] = False
                     state.is_maintenance[car_id] = False
                     state.is_watchdog[car_id] = False
+                    state.is_fire_recall[car_id] = False
+                    state.is_firefighter[car_id] = False
                     # Clear parked state too — can't know if still parked
                     state.is_parked[car_id] = False
                     state.was_parking[car_id] = False
@@ -1121,10 +1183,13 @@ def check_stale_elevators():
                 t1f_quiet = t1f_silent or (last_t1f == 0)
 
                 if t1f_silent and other_packets_alive and not deep_parked:
-                    if state.is_secure[car_id] or state.safe_mode[car_id] or state.is_watchdog[car_id]:
+                    if (state.is_secure[car_id] or state.safe_mode[car_id] or state.is_watchdog[car_id]
+                            or state.is_fire_recall[car_id] or state.is_firefighter[car_id]):
                         state.is_secure[car_id] = False
                         state.safe_mode[car_id] = False
                         state.is_watchdog[car_id] = False
+                        state.is_fire_recall[car_id] = False
+                        state.is_firefighter[car_id] = False
                         # is_maintenance derives: NOT secure AND NOT safe AND NOT IS
                         new_maintenance = not state.independent_service[car_id]
                         state.is_maintenance[car_id] = new_maintenance
@@ -1134,6 +1199,8 @@ def check_stale_elevators():
                             last_state['is_secure'] = False
                             last_state['is_safe_mode'] = False
                             last_state['is_watchdog'] = False
+                            last_state['is_fire_recall'] = False
+                            last_state['is_firefighter'] = False
                             topic = f"elevator/car{car_id}/status"
                             mqtt_client.publish(topic, json.dumps(last_state), retain=True)
                         label = "MAINTENANCE" if new_maintenance else "INDEPENDENT (T1f silent)"
@@ -1159,12 +1226,16 @@ def check_stale_elevators():
                         state.is_maintenance[car_id] = False
                         state.safe_mode[car_id] = False
                         state.is_watchdog[car_id] = False
+                        state.is_fire_recall[car_id] = False
+                        state.is_firefighter[car_id] = False
                         last_state = state.last_published_state.get(car_id)
                         if last_state:
                             last_state['is_secure'] = True
                             last_state['is_maintenance'] = False
                             last_state['is_safe_mode'] = False
                             last_state['is_watchdog'] = False
+                            last_state['is_fire_recall'] = False
+                            last_state['is_firefighter'] = False
                             topic = f"elevator/car{car_id}/status"
                             mqtt_client.publish(topic, json.dumps(last_state), retain=True)
                         print(f"Car {car_id}: SECURE held (deep-parked, "

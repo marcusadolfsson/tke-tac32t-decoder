@@ -193,6 +193,8 @@ def process_elevator_data(car_id: int, status: dict):
         .field("secure", status.get('is_secure', False)) \
         .field("maintenance", status.get('is_maintenance', False)) \
         .field("watchdog", status.get('is_watchdog', False)) \
+        .field("fire_recall", status.get('is_fire_recall', False)) \
+        .field("firefighter", status.get('is_firefighter', False)) \
         .time(timestamp)
 
     write_api.write(bucket=INFLUXDB_BUCKET, record=point)
@@ -512,6 +514,19 @@ def process_elevator_data(car_id: int, status: dict):
             .time(timestamp)
         write_api.write(bucket=INFLUXDB_BUCKET, record=point)
         print(f"Car {car_id} service mode -> {mode}")
+
+    for flag in ("fire_recall", "firefighter"):
+        curr_fire = status.get(f"is_{flag}", False)
+        if prev_state.get(f"is_{flag}", False) != curr_fire:
+            mode = flag if curr_fire else f"{flag}_cleared"
+            point = Point("service_mode_change") \
+                .tag("car_id", str(car_id)) \
+                .tag("mode", mode) \
+                .field(flag, curr_fire) \
+                .field("floor", status.get('floor', 0)) \
+                .time(timestamp)
+            write_api.write(bucket=INFLUXDB_BUCKET, record=point)
+            print(f"Car {car_id} service mode -> {mode}")
 
     prev_watchdog = prev_state.get('is_watchdog', False)
     curr_watchdog = status.get('is_watchdog', False)
